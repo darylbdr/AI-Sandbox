@@ -56,9 +56,27 @@ class MultiHeadAttention(nn.Module):
         return torch.cat([h(x) for h in self.heads], dim=-1)
 
 class FeedForward(nn.Module):
-    def __init__(self):
+    def __init__(self, n_embd):
         super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(n_embd, n_embd),
+            nn.ReLU()
+        )
+    def forward(self, x):
+        return self.net(x)
 
+class TransformerBlock(nn.Module):
+    def __init__(self, n_embd, n_head):
+        super().__init__()
+        head_size = n_embd // n_head
+        self.sa = MultiHeadAttention(head_size, n_head)
+        self.ffwd = FeedForward(n_embd)
+    
+    def forward(self):
+        x = self.sa(x)
+        x = self.ffwd(x)
+        return x
+    
 class Head(nn.Module):
     def __init__(self, head_size):
         super().__init__()
@@ -87,14 +105,18 @@ class BigramModel(nn.Module):
         self.optimizer = torch.optim.AdamW(self.parameters(), lr=1e-3)
         self.lm_head = nn.Linear(n_embd, vocab_size)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
-        self.sa_heads = MultiHeadAttention(4, n_embd//4)
+        self.blocks = nn.Sequential(
+            TransformerBlock(n_embd, n_head=4),
+            TransformerBlock(n_embd, n_head=4),
+            TransformerBlock(n_embd, n_head=4),
+        )
 
     def forward(self, idx, targets=None):
         tok_emb = self.token_embedding_table(idx)
         pos_emb = self.position_embedding_table(torch.arange(block_size))
         x = tok_emb + pos_emb
+        x = self.blocks(x)
 
-        x = self.sa_head(x)
         logits = self.lm_head(x)
         
         if targets is None:
@@ -138,3 +160,22 @@ class BigramModel(nn.Module):
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
         self.optimizer.step()
+
+
+if __name__ == "__main__":
+    m = BigramModel()
+    optimizer = m.optimizer
+    max_iters = eval_iters
+
+    for iter in range(eval_iters):
+
+        if iter % 1 == 0:
+            losses = m.avg_loss()
+            print(f"step: {iter}| train loss: {losses[0]:.4f}| val loss: {losses[1]:.4f}")
+
+        xb, yb = get_batch('train')
+        logits, loss = m(xb, yb)
+        
+        m.optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        m.optimizer.step()
