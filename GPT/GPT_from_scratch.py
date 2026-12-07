@@ -51,17 +51,22 @@ class MultiHeadAttention(nn.Module):
     def __init__(self, head_size, num_heads):
         super().__init__()
         self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+        self.proj = nn.Linear(n_embd, n_embd)
 
     def forward(self, x):
-        return torch.cat([h(x) for h in self.heads], dim=-1)
+        out = torch.cat([h(x) for h in self.heads], dim=-1)
+        out = self.proj(out)
+        return out
 
 class FeedForward(nn.Module):
     def __init__(self, n_embd):
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(n_embd, n_embd),
-            nn.ReLU()
+            nn.Linear(n_embd, 4 * n_embd),
+            nn.ReLU(),
+            nn.Linear(4 * n_embd, n_embd), #up projection
         )
+
     def forward(self, x):
         return self.net(x)
 
@@ -72,9 +77,9 @@ class TransformerBlock(nn.Module):
         self.sa = MultiHeadAttention(head_size, n_head)
         self.ffwd = FeedForward(n_embd)
     
-    def forward(self):
-        x = self.sa(x)
-        x = self.ffwd(x)
+    def forward(self, x):
+        x = x + self.sa(x) #residual connections
+        x = x + self.ffwd(x)
         return x
     
 class Head(nn.Module):
@@ -152,16 +157,8 @@ class BigramModel(nn.Module):
 
         self.train()
         return torch.tensor(losses['train']).mean(), torch.tensor(losses['val']).mean()
+
     
-    def train(self, epochs):
-        xb, yb = get_batch('train')
-        logits, loss = self(xb, yb)
-        
-        self.optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        self.optimizer.step()
-
-
 if __name__ == "__main__":
     m = BigramModel()
     optimizer = m.optimizer
