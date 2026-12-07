@@ -6,9 +6,10 @@ from torch.nn import functional as F
 torch.manual_seed(1337)
 block_size = 256
 batch_size = 32
-eval_iters = 200
-learning_rate = 1e-2
-n_emb = 10
+eval_iters = 500
+learning_rate = 1e-3
+n_embd = 32
+head_size = 16
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 torch.set_default_device(device)
 
@@ -47,19 +48,42 @@ def get_batch(split: str):
     y = torch.stack([data[i+1:i+block_size+1] for i in ix]) 
     return x, y
 
+class Head(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.keys = nn.Linear(n_embd, head_size, bias=False)
+        self.queries = nn.Linear(n_embd, head_size, bias=False)
+        self.values = nn.Linear(n_embd, head_size, bias=False)
+
+    def forward(self, x):
+        k = self.keys(x)
+        q = self.queries(x)
+        v = self.values(x)
+        
+        wei = q @ k.transpose(-2, -1) * (head_size ** -0.5)
+
+        tril = torch.tril(torch.ones(block_size, block_size))
+        wei = wei.masked_fill(tril == 0, float('-inf'))
+        wei = F.softmax(wei, dim=-1)
+        out = wei @ v
+        return out
+
+        
 class BigramModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.token_embedding_table = nn.Embedding(block_size, n_emb)
+        self.token_embedding_table = nn.Embedding(block_size, n_embd)
         self.optimizer = torch.optim.AdamW(self.parameters(), lr=1e-3)
-        self.lm_head = nn.Linear(n_emb, vocab_size)
-        self.position_embedding_table = nn.Embedding(n_emb, vocab_size)
+        self.lm_head = nn.Linear(n_embd, vocab_size)
+        self.position_embedding_table = nn.Embedding(block_size, n_embd)
+        self.sa_head = Head()
 
-    def forward(self, input, targets=None):
-        tok_emb = self.token_embedding_table(input)
+    def forward(self, idx, targets=None):
+        tok_emb = self.token_embedding_table(idx)
         pos_emb = self.position_embedding_table(torch.arange(block_size))
         x = tok_emb + pos_emb
 
+        x = self.sa_head(x)
         logits = self.lm_head(x)
         
         if targets is None:
