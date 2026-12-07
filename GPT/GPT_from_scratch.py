@@ -76,10 +76,12 @@ class TransformerBlock(nn.Module):
         head_size = n_embd // n_head
         self.sa = MultiHeadAttention(head_size, n_head)
         self.ffwd = FeedForward(n_embd)
+        self.ln1 = nn.LayerNorm(n_embd)
+        self.ln2 = nn.LayerNorm(n_embd)
     
     def forward(self, x):
-        x = x + self.sa(x) #residual connections
-        x = x + self.ffwd(x)
+        x = x + self.sa(self.ln1(x)) #residual connections
+        x = x + self.ffwd(self.ln2(x))
         return x
     
 class Head(nn.Module):
@@ -114,6 +116,7 @@ class BigramModel(nn.Module):
             TransformerBlock(n_embd, n_head=4),
             TransformerBlock(n_embd, n_head=4),
             TransformerBlock(n_embd, n_head=4),
+            nn.LayerNorm(n_embd),
         )
 
     def forward(self, idx, targets=None):
