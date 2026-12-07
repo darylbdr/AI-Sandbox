@@ -1,0 +1,97 @@
+import torch
+import torch.nn as nn
+from torch.nn import functional as F
+
+# --- hyperparameters ---
+torch.manual_seed(1337)
+block_size = 256
+batch_size = 32
+eval_iters = 200
+learning_rate = 1e-2
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+torch.set_default_device(device)
+
+# --- Encoder-Decoder class ---
+class Encoder_Decoder:
+    # character level encoder-decoder
+    def __init__(self):
+        self.dataset = open('data/tiakola_lyrics_full.txt', 'r', encoding='utf-8').read()
+        self.vocabulary = sorted(set(self.dataset))
+        self.vocab_size = len(self.vocabulary)
+
+    def encode_text(self, text):
+        char_to_idx = {char: idx for idx, char in enumerate(self.vocabulary)}
+        return [char_to_idx[char] for char in text]
+    def decode_text(self, numbers):
+        idx_to_char = {idx: char for idx, char in enumerate(self.vocabulary)}
+        return ''.join([idx_to_char[number] for number in numbers])
+
+# Initializing the data by encoding the corpus
+encoder_decoder = Encoder_Decoder()
+vocab_size = encoder_decoder.vocab_size
+data = torch.tensor(encoder_decoder.encode_text(encoder_decoder.dataset), dtype=torch.long)
+
+# data splitting 85% train/ 15% validation
+data_size = data.size(0)
+indices = torch.randperm(data.size(0))
+
+data_shuffled = data[indices]
+train_data, val_data = data_shuffled[:int(0.85 * data_size)], data_shuffled[int(0.85 * data_size):]
+
+# data loading
+def get_batch(split: str):
+    data = train_data if split == "train" else val_data
+    ix = torch.randint(len(data) - block_size, (batch_size, ))
+    x = torch.stack([data[i:i+block_size] for i in ix])
+    y = torch.stack([data[i+1:i+block_size+1] for i in ix]) 
+    return x, y
+
+class BigramModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+        self.optimizer = torch.optim.AdamW(self.parameters(), lr=1e-3)
+
+    def forward(self, input, targets=None):
+        logits = self.token_embedding_table(input)
+        
+        if targets is None:
+            loss = None
+        else:
+            B, T, C = logits.shape
+            logits = logits.view(B*T, C)
+            targets = targets.view(B*T)
+            loss = F.cross_entropy(logits, targets)
+        
+        return logits, loss
+
+    def generate(self, idx,  max_new_tokens=1):
+        for _ in range(max_new_tokens):
+            logits, loss = self(idx)
+            logits = logits[: , -1, :]
+            probs = F.softmax(logits, dim=-1)
+            idx_next = torch.multinomial(probs,num_samples=1)
+            idx = torch.cat((idx, idx_next), dim=1)
+        return idx
+
+    @torch.no_grad()
+    def avg_loss(self):
+        splits = ['train', 'val']
+        losses = {'train': [], 'val': []}
+        self.eval()
+        for _ in range(eval_iters):
+            for split in splits:
+                X, Y = get_batch(split)
+                logits, loss = self(X, Y)
+                losses[split].append(loss.item())
+
+        self.train()
+        return torch.tensor(losses['train']).mean(), torch.tensor(losses['val']).mean()
+    
+    def train(self, epochs):
+        xb, yb = get_batch('train')
+        logits, loss = self(xb, yb)
+        
+        self.optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        self.optimizer.step()
