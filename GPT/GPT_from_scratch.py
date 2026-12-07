@@ -8,6 +8,7 @@ block_size = 256
 batch_size = 32
 eval_iters = 200
 learning_rate = 1e-2
+n_emb = 10
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 torch.set_default_device(device)
 
@@ -49,11 +50,17 @@ def get_batch(split: str):
 class BigramModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+        self.token_embedding_table = nn.Embedding(block_size, n_emb)
         self.optimizer = torch.optim.AdamW(self.parameters(), lr=1e-3)
+        self.lm_head = nn.Linear(n_emb, vocab_size)
+        self.position_embedding_table = nn.Embedding(n_emb, vocab_size)
 
     def forward(self, input, targets=None):
-        logits = self.token_embedding_table(input)
+        tok_emb = self.token_embedding_table(input)
+        pos_emb = self.position_embedding_table(torch.arange(block_size))
+        x = tok_emb + pos_emb
+
+        logits = self.lm_head(x)
         
         if targets is None:
             loss = None
@@ -65,8 +72,9 @@ class BigramModel(nn.Module):
         
         return logits, loss
 
-    def generate(self, idx,  max_new_tokens=1):
+    def generate(self, idx,  max_new_tokens):
         for _ in range(max_new_tokens):
+            idx = idx[:, -block_size:]
             logits, loss = self(idx)
             logits = logits[: , -1, :]
             probs = F.softmax(logits, dim=-1)
