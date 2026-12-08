@@ -3,7 +3,7 @@ import torch
 from torch import nn
 
 
-max_iters = 2000
+max_iters = 1000
 eval_interval = 200
 learning_rate = 3e-4
 eval_iters = 100
