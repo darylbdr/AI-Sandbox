@@ -4,15 +4,15 @@ from torch.nn import functional as F
 
 # --- hyperparameters ---
 torch.manual_seed(1337)
-block_size = 32
-batch_size = 16
+block_size = 256
+batch_size = 64
 max_iters = 5000
-eval_iters = 100
-learning_rate = 1e-3
-n_embd = 64
-n_layer = 4
-dropout = 0.1
-n_head = 4
+eval_iters = 200
+learning_rate = 3e-4
+n_embd = 384
+n_layer = 6
+dropout = 0.2
+n_head = 6
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 torch.set_default_device(device)
@@ -143,6 +143,7 @@ class GPTModel(nn.Module):
         
         return logits, loss
 
+    @torch.no_grad()
     def generate(self, idx,  max_new_tokens):
         for _ in range(max_new_tokens):
             idx = idx[:, -block_size:]
@@ -168,20 +169,20 @@ class GPTModel(nn.Module):
         return torch.tensor(losses['train']).mean(), torch.tensor(losses['val']).mean()
 
     
-if __name__ == "__main__":
-    m = BigramModel()
-    optimizer = m.optimizer
-    max_iters = eval_iters
+# if __name__ == "__main__":
+#     m = BigramModel()
+#     optimizer = m.optimizer
+#     max_iters = eval_iters
 
-    for iter in range(eval_iters):
+#     for iter in range(eval_iters):
 
-        if iter % 1 == 0:
-            losses = m.avg_loss()
-            print(f"step: {iter}| train loss: {losses[0]:.4f}| val loss: {losses[1]:.4f}")
+#         if iter % 1 == 0:
+#             losses = m.avg_loss()
+#             print(f"step: {iter}| train loss: {losses[0]:.4f}| val loss: {losses[1]:.4f}")
 
-        xb, yb = get_batch('train')
-        logits, loss = m(xb, yb)
+#         xb, yb = get_batch('train')
+#         logits, loss = m(xb, yb)
         
-        m.optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        m.optimizer.step()
+#         m.optimizer.zero_grad(set_to_none=True)
+#         loss.backward()
+#         m.optimizer.step()
