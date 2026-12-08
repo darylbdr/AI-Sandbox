@@ -4,7 +4,7 @@ from torch import nn
 
 
 max_iters = 5000
-eval_iterval = 200
+eval_interval = 200
 learning_rate = 3e-4
 eval_iters = 100
 
@@ -64,13 +64,15 @@ optimizer = torch.optim.AdamW(m.parameters(), lr=learning_rate)
 
 for iter in range(max_iters):
 
-    if iter % eval_iterval == 0 or iter == max_iters - 1:
-        losses = avg_loss()
+    if iter % eval_interval == 0 or iter == max_iters - 1:
+        losses = avg_loss(m)
         print(f"step: {iter}| train loss: {losses[0]:.4f}| val loss: {losses[1]:.4f}")
 
     xb, yb = get_batch('train')
     logits, loss = m(xb, yb)
     
-    m.optimizer.zero_grad(set_to_none=True)
+    optimizer.zero_grad(set_to_none=True)
     loss.backward()
-    m.optimizer.step()
+    optimizer.step()
+
+torch.save(m.state_dict(), "gpt_tiakola.pt")

@@ -10,7 +10,8 @@ n_embd = 384
 n_layer = 6
 dropout = 0.2
 n_head = 6
-
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+torch.set_default_device(device)
 
 class Head(nn.Module):
     def __init__(self, head_size):
@@ -119,22 +120,3 @@ class GPTModel(nn.Module):
         self.train()
         return idx
 
-
-    
-# if __name__ == "__main__":
-#     m = GPT()
-#     optimizer = m.optimizer
-#     max_iters = eval_iters
-
-#     for iter in range(eval_iters):
-
-#         if iter % 1 == 0:
-#             losses = m.avg_loss()
-#             print(f"step: {iter}| train loss: {losses[0]:.4f}| val loss: {losses[1]:.4f}")
-
-#         xb, yb = get_batch('train')
-#         logits, loss = m(xb, yb)
-        
-#         m.optimizer.zero_grad(set_to_none=True)
-#         loss.backward()
-#         m.optimizer.step()
