@@ -6,48 +6,11 @@ from torch.nn import functional as F
 torch.manual_seed(1337)
 block_size = 256
 batch_size = 64
-max_iters = 5000
-eval_iters = 200
-learning_rate = 3e-4
 n_embd = 384
 n_layer = 6
 dropout = 0.2
 n_head = 6
 
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-torch.set_default_device(device)
-
-# --- Encoder-Decoder class ---
-class Encoder_Decoder:
-    # character level encoder-decoder
-    def __init__(self):
-        self.dataset = open('data/tiakola_lyrics_full.txt', 'r', encoding='utf-8').read()
-        self.vocabulary = sorted(set(self.dataset))
-        self.vocab_size = len(self.vocabulary)
-        self.char_to_idx = {char: idx for idx, char in enumerate(self.vocabulary)}
-        self.idx_to_char = {idx: char for idx, char in enumerate(self.vocabulary)}
-
-    def encode_text(self, text):
-        return [self.char_to_idx[char] for char in text]
-    def decode_text(self, numbers):
-        return ''.join([self.idx_to_char[number] for number in numbers])
-
-# Initializing the data by encoding the corpus
-encoder_decoder = Encoder_Decoder()
-vocab_size = encoder_decoder.vocab_size
-data = torch.tensor(encoder_decoder.encode_text(encoder_decoder.dataset), dtype=torch.long)
-
-# data splitting 85% train/ 15% validation
-n = int(0.85 * len(data))
-train_data, val_data = data[:n], data[n:]
-
-# data loading
-def get_batch(split: str):
-    data = train_data if split == "train" else val_data
-    ix = torch.randint(len(data) - block_size, (batch_size, ))
-    x = torch.stack([data[i:i+block_size] for i in ix])
-    y = torch.stack([data[i+1:i+block_size+1] for i in ix]) 
-    return x, y
 
 class Head(nn.Module):
     def __init__(self, head_size):
@@ -114,7 +77,7 @@ class TransformerBlock(nn.Module):
     
         
 class GPTModel(nn.Module):
-    def __init__(self):
+    def __init__(self, vocab_size):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.lm_head = nn.Linear(n_embd, vocab_size)
@@ -156,23 +119,10 @@ class GPTModel(nn.Module):
         self.train()
         return idx
 
-    @torch.no_grad()
-    def avg_loss(self):
-        splits = ['train', 'val']
-        losses = {'train': [], 'val': []}
-        self.eval()
-        for _ in range(eval_iters):
-            for split in splits:
-                X, Y = get_batch(split)
-                logits, loss = self(X, Y)
-                losses[split].append(loss.item())
-
-        self.train()
-        return torch.tensor(losses['train']).mean(), torch.tensor(losses['val']).mean()
 
     
 # if __name__ == "__main__":
-#     m = BigramModel()
+#     m = GPT()
 #     optimizer = m.optimizer
 #     max_iters = eval_iters
 
