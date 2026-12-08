@@ -4,11 +4,16 @@ from torch.nn import functional as F
 
 # --- hyperparameters ---
 torch.manual_seed(1337)
-block_size = 256
-batch_size = 32
-eval_iters = 500
+block_size = 32
+batch_size = 16
+max_iters = 5000
+eval_iters = 100
 learning_rate = 1e-3
-n_embd = 32
+n_embd = 64
+n_layer = 4
+dropout = 0.1
+n_head = 4
+
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 torch.set_default_device(device)
 
@@ -47,15 +52,38 @@ def get_batch(split: str):
     y = torch.stack([data[i+1:i+block_size+1] for i in ix]) 
     return x, y
 
+class Head(nn.Module):
+    def __init__(self, head_size):
+        super().__init__()
+        self.keys = nn.Linear(n_embd, head_size, bias=False)
+        self.queries = nn.Linear(n_embd, head_size, bias=False)
+        self.values = nn.Linear(n_embd, head_size, bias=False)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        k = self.keys(x)
+        q = self.queries(x)
+        v = self.values(x)
+        
+        wei = q @ k.transpose(-2, -1) * (self.head_size ** -0.5)
+        wei = self.dropout(wei)
+
+        tril = torch.tril(torch.ones(block_size, block_size))
+        wei = wei.masked_fill(tril == 0, float('-inf'))
+        wei = F.softmax(wei, dim=-1)
+        out = wei @ v
+        return out
+
 class MultiHeadAttention(nn.Module):
     def __init__(self, head_size, num_heads):
         super().__init__()
         self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
         self.proj = nn.Linear(n_embd, n_embd)
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
         out = torch.cat([h(x) for h in self.heads], dim=-1)
-        out = self.proj(out)
+        out = self.dropout(self.proj(out))
         return out
 
 class FeedForward(nn.Module):
@@ -65,6 +93,7 @@ class FeedForward(nn.Module):
             nn.Linear(n_embd, 4 * n_embd),
             nn.ReLU(),
             nn.Linear(4 * n_embd, n_embd), #up projection
+            nn.Dropout(dropout)
         )
 
     def forward(self, x):
@@ -84,46 +113,23 @@ class TransformerBlock(nn.Module):
         x = x + self.ffwd(self.ln2(x))
         return x
     
-class Head(nn.Module):
-    def __init__(self, head_size):
-        super().__init__()
-        self.keys = nn.Linear(n_embd, head_size, bias=False)
-        self.queries = nn.Linear(n_embd, head_size, bias=False)
-        self.values = nn.Linear(n_embd, head_size, bias=False)
-
-    def forward(self, x):
-        k = self.keys(x)
-        q = self.queries(x)
-        v = self.values(x)
         
-        wei = q @ k.transpose(-2, -1) * (self.head_size ** -0.5)
-
-        tril = torch.tril(torch.ones(block_size, block_size))
-        wei = wei.masked_fill(tril == 0, float('-inf'))
-        wei = F.softmax(wei, dim=-1)
-        out = wei @ v
-        return out
-
-        
-class BigramModel(nn.Module):
+class GPTModel(nn.Module):
     def __init__(self):
         super().__init__()
         self.token_embedding_table = nn.Embedding(block_size, n_embd)
         self.optimizer = torch.optim.AdamW(self.parameters(), lr=1e-3)
         self.lm_head = nn.Linear(n_embd, vocab_size)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
-        self.blocks = nn.Sequential(
-            TransformerBlock(n_embd, n_head=4),
-            TransformerBlock(n_embd, n_head=4),
-            TransformerBlock(n_embd, n_head=4),
-            nn.LayerNorm(n_embd),
-        )
+        self.blocks = nn.Sequential(*[TransformerBlock(n_embd, n_head=n_head) for _ in range(n_layer)])
+        self.layer_norm = nn.LayerNorm(n_embd)
 
     def forward(self, idx, targets=None):
         tok_emb = self.token_embedding_table(idx)
         pos_emb = self.position_embedding_table(torch.arange(block_size))
         x = tok_emb + pos_emb
         x = self.blocks(x)
+        x = self.layer_norm(x)
 
         logits = self.lm_head(x)
         
