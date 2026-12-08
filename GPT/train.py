@@ -2,14 +2,14 @@ from GPT_model_scratch import GPTModel, block_size, batch_size
 import torch
 from torch import nn
 
-
-max_iters = 1000
-eval_interval = 200
+max_iters = 1500
+eval_interval = 50
 learning_rate = 3e-4
 eval_iters = 100
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 torch.set_default_device(device)
+torch.set_float32_matmul_precision('high')
 
 # --- Encoder-Decoder class ---
 class Encoder_Decoder:
