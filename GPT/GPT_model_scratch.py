@@ -24,13 +24,13 @@ class Encoder_Decoder:
         self.dataset = open('data/tiakola_lyrics_full.txt', 'r', encoding='utf-8').read()
         self.vocabulary = sorted(set(self.dataset))
         self.vocab_size = len(self.vocabulary)
+        self.char_to_idx = {char: idx for idx, char in enumerate(self.vocabulary)}
+        self.idx_to_char = {idx: char for idx, char in enumerate(self.vocabulary)}
 
     def encode_text(self, text):
-        char_to_idx = {char: idx for idx, char in enumerate(self.vocabulary)}
-        return [char_to_idx[char] for char in text]
+        return [self.char_to_idx[char] for char in text]
     def decode_text(self, numbers):
-        idx_to_char = {idx: char for idx, char in enumerate(self.vocabulary)}
-        return ''.join([idx_to_char[number] for number in numbers])
+        return ''.join([self.idx_to_char[number] for number in numbers])
 
 # Initializing the data by encoding the corpus
 encoder_decoder = Encoder_Decoder()
@@ -38,11 +38,8 @@ vocab_size = encoder_decoder.vocab_size
 data = torch.tensor(encoder_decoder.encode_text(encoder_decoder.dataset), dtype=torch.long)
 
 # data splitting 85% train/ 15% validation
-data_size = data.size(0)
-indices = torch.randperm(data.size(0))
-
-data_shuffled = data[indices]
-train_data, val_data = data_shuffled[:int(0.85 * data_size)], data_shuffled[int(0.85 * data_size):]
+n = int(0.85 * len(data))
+train_data, val_data = data[:n], data[n:]
 
 # data loading
 def get_batch(split: str):
@@ -59,18 +56,20 @@ class Head(nn.Module):
         self.queries = nn.Linear(n_embd, head_size, bias=False)
         self.values = nn.Linear(n_embd, head_size, bias=False)
         self.dropout = nn.Dropout(dropout)
+        self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
 
     def forward(self, x):
         k = self.keys(x)
         q = self.queries(x)
         v = self.values(x)
-        
-        wei = q @ k.transpose(-2, -1) * (self.head_size ** -0.5)
-        wei = self.dropout(wei)
 
-        tril = torch.tril(torch.ones(block_size, block_size))
-        wei = wei.masked_fill(tril == 0, float('-inf'))
+        B, T, C = x.shape    
+        wei = q @ k.transpose(-2, -1) * (k.shape[-1] ** -0.5)
+
+    
+        wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf'))
         wei = F.softmax(wei, dim=-1)
+        wei = self.dropout(wei)
         out = wei @ v
         return out
 
@@ -92,7 +91,7 @@ class FeedForward(nn.Module):
         self.net = nn.Sequential(
             nn.Linear(n_embd, 4 * n_embd),
             nn.ReLU(),
-            nn.Linear(4 * n_embd, n_embd), #up projection
+            nn.Linear(4 * n_embd, n_embd), #down projection
             nn.Dropout(dropout)
         )
 
@@ -117,16 +116,17 @@ class TransformerBlock(nn.Module):
 class GPTModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.token_embedding_table = nn.Embedding(block_size, n_embd)
-        self.optimizer = torch.optim.AdamW(self.parameters(), lr=1e-3)
+        self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.lm_head = nn.Linear(n_embd, vocab_size)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
         self.blocks = nn.Sequential(*[TransformerBlock(n_embd, n_head=n_head) for _ in range(n_layer)])
         self.layer_norm = nn.LayerNorm(n_embd)
 
     def forward(self, idx, targets=None):
+        B, T = idx.shape
+
         tok_emb = self.token_embedding_table(idx)
-        pos_emb = self.position_embedding_table(torch.arange(block_size))
+        pos_emb = self.position_embedding_table(torch.arange(T))
         x = tok_emb + pos_emb
         x = self.blocks(x)
         x = self.layer_norm(x)
@@ -145,13 +145,15 @@ class GPTModel(nn.Module):
 
     @torch.no_grad()
     def generate(self, idx,  max_new_tokens):
+        self.eval() # In order to disable dropout
         for _ in range(max_new_tokens):
-            idx = idx[:, -block_size:]
-            logits, loss = self(idx)
+            idx_temp = idx[:, -block_size:]
+            logits, loss = self(idx_temp)
             logits = logits[: , -1, :]
             probs = F.softmax(logits, dim=-1)
             idx_next = torch.multinomial(probs,num_samples=1)
             idx = torch.cat((idx, idx_next), dim=1)
+        self.train()
         return idx
 
     @torch.no_grad()
