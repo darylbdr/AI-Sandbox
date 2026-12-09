@@ -2,7 +2,7 @@
 
 > *This is a sandbox where I build deep learning models from scratch.*
 
-A hands-on repository documenting my journey implementing foundational neural network architectures in PyTorch—focusing on understanding the math, internals, and training dynamics from the ground up.
+A hands-on repository documenting my journey implementing foundational neural network architectures in PyTorch, focusing on understanding the math, internals, and training dynamics from the ground up.
 
 ---
 
